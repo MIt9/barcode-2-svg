@@ -65,7 +65,7 @@ interface TBarcodeSettings {
     bgColor?: string;
     color?: string;
     fontSize?: number;
-    output?: string;
+    output?: "svg";
 }
 
 /** Settings after defaults have been applied. */
@@ -132,7 +132,7 @@ const impl = {
         bgColor: "transparent",
         color: "#000000",
         fontSize: 12,
-        output: "svg"
+        output: "svg" as const
     },
     intval: function (val: unknown): number {
         if (typeof val === "string") {

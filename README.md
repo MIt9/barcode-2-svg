@@ -1,6 +1,6 @@
 # barcode-2-svg
 
-> **Server-side barcode to SVG without canvas** — generate 1D and 2D barcodes as SVG strings or files, in Node and modern browsers. Written in TypeScript; ships with type declarations.
+> **Server-side barcode to SVG without canvas** — generate 1D and 2D barcodes as SVG strings or files, in Node, and in browsers via a bundler. Written in TypeScript; ships with type declarations.
 
 [![npm](https://img.shields.io/npm/v/barcode-2-svg.svg)](https://www.npmjs.com/package/barcode-2-svg)
 [![node](https://img.shields.io/node/v/barcode-2-svg.svg)](https://nodejs.org)
@@ -10,7 +10,7 @@ Modified version of the [jQuery Barcode plugin](http://barcode-coder.com/en/barc
 
 ## Requirements
 
-- Node >= 18, or any modern browser (no IE)
+- Node >= 18, or a modern browser through a bundler (webpack/Vite; no IE)
 - TypeScript 4.5+ is recommended for the bundled type declarations
 
 ## Install
@@ -60,7 +60,7 @@ barcode(datas, type, settings & { toFile: true }, callback?): undefined
 barcode(datas, type, settings?, callback?): string | false
 ```
 
-Returns an SVG string on success, `false` for an invalid code or payload, and `undefined` for an unknown output renderer or when `toFile: true`. With `toFile` the SVG is written to `<path>.<output>` and the optional callback receives `true`/`false` based on the write result.
+Returns an SVG string on success, `false` for an invalid code or payload, and `undefined` when `toFile: true` (or, from untyped JS, for an unknown `output`). With `toFile` the SVG is written to `<path>.<output>` and the optional callback receives `true`/`false` based on the write result.
 
 HRI text and attribute values are XML-escaped; invalid colors fall back to defaults. Invalid codes never produce broken SVG.
 
@@ -105,7 +105,7 @@ Passing a plain string is equivalent to `{ code: string }` with default `crc: tr
 | `bgColor` | `string` | `"transparent"` | Background color |
 | `color` | `string` | `"#000000"` | Bar color |
 | `fontSize` | `number` | `12` | HRI font size |
-| `output` | `string` | `"svg"` | Renderer name (`"svg"` is currently the only one) |
+| `output` | `"svg"` | `"svg"` | Renderer name (`"svg"` is currently the only one) |
 
 ## Development
 
