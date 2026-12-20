@@ -32,7 +32,7 @@ into strict TypeScript with bundled declarations and dual ESM/CJS entry points.
   library no longer writes to stdout.
 - Type declarations expose precise overloads: `toFile: true` returns
   `undefined`, otherwise `string | false`.
-- Added a native ESM entry (`esm/index.mjs`) and a `browser` field so bundlers
+- Added a native ESM entry (`dist/index.mjs`) and a `browser` field so bundlers
   do not try to resolve `fs`.
 
 ### Verification

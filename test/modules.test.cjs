@@ -4,7 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 test('ESM entry point exposes the callable default export', async () => {
-  const mod = await import('../esm/index.mjs');
+  const mod = await import('../dist/index.mjs');
   assert.equal(typeof mod.default, 'function');
   assert.match(mod.default('HELLO', 'code39'), /^<svg /);
 });

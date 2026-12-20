@@ -7,7 +7,8 @@
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
-      "import": "./esm/index.mjs",
+      "browser": "./dist/barcode.browser.mjs",
+      "import": "./dist/index.mjs",
       "require": "./dist/index.js",
       "default": "./dist/index.js"
     },
@@ -22,7 +23,6 @@
   },
   "files": [
     "dist",
-    "esm",
     "src",
     "README.md",
     "CHANGELOG.md",
@@ -31,11 +31,12 @@
     "LICENSE-CECILL"
   ],
   "scripts": {
-    "build": "tsc",
-    "prepare": "tsc",
+    "build": "tsc && npm run bundle",
+    "prepare": "npm run build",
     "prepublishOnly": "npm run build",
     "test": "npm run build && node --test && npm run test:types",
-    "test:types": "tsc -p typetest/tsconfig.json && tsc -p typetest/tsconfig.nodenext.json"
+    "test:types": "tsc -p typetest/tsconfig.json && tsc -p typetest/tsconfig.nodenext.json",
+    "bundle": "esbuild dist/index.js --bundle --platform=node --format=esm --outfile=dist/index.mjs --banner:js=\"import{createRequire as __cr}from'module';const require=__cr(import.meta.url);\" && esbuild dist/index.js --bundle --platform=browser --format=esm --outfile=dist/barcode.browser.mjs && esbuild dist/index.js --bundle --platform=browser --format=iife --global-name=barcode2svg --minify --outfile=dist/barcode.min.js"
   },
   "repository": {
     "type": "git",
@@ -62,6 +63,9 @@
   "homepage": "https://github.com/MIt9/barcode-2-svg#readme",
   "devDependencies": {
     "@types/node": "^22.0.0",
+    "esbuild": "^0.28.2",
     "typescript": "^5.9.3"
-  }
+  },
+  "unpkg": "dist/barcode.min.js",
+  "jsdelivr": "dist/barcode.min.js"
 }
