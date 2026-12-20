@@ -1,10 +1,30 @@
 {
   "name": "barcode-2-svg",
-  "version": "0.4.1",
-  "description": "Create svg file on server side without canvas — 1D barcode to SVG (Code39, Code128, EAN, etc.)",
-  "main": "src/index.js",
+  "version": "1.0.0",
+  "description": "Create svg file on server side without canvas — 1D/2D barcode to SVG (Code39, Code128, EAN, DataMatrix, etc.)",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./esm/index.mjs",
+      "require": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "sideEffects": false,
+  "files": [
+    "dist",
+    "esm",
+    "src",
+    "README.md",
+    "LICENSE"
+  ],
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "build": "tsc",
+    "prepublishOnly": "npm run build",
+    "test": "npm run build && node --test"
   },
   "repository": {
     "type": "git",
@@ -13,15 +33,24 @@
   "keywords": [
     "barcode",
     "svg",
+    "typescript",
     "browser",
     "node",
     "node.js",
-    "server"
+    "server",
+    "code128",
+    "code39",
+    "ean13",
+    "datamatrix"
   ],
   "author": "D.Bilukha <siniidrozd@gmail.com> (http://fozzy.ua/)",
   "license": "MIT",
   "bugs": {
     "url": "https://github.com/MIt9/barcode-2-svg/issues"
   },
-  "homepage": "https://github.com/MIt9/barcode-2-svg#readme"
+  "homepage": "https://github.com/MIt9/barcode-2-svg#readme",
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.9.3"
+  }
 }

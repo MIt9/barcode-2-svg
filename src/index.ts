@@ -18,7 +18,72 @@
  *                  http://www.gnu.org/licenses/gpl.html
  */
 
-var barcode = {
+/* -------------------------------------------------------------------------- */
+/*  Public types                                                               */
+/* -------------------------------------------------------------------------- */
+
+/** Barcode symbologies supported by the library. */
+type TBarcodeType =
+    | "codabar"
+    | "code11"
+    | "code39"
+    | "code93"
+    | "code128"
+    | "ean8"
+    | "ean13"
+    | "std25"
+    | "int25"
+    | "upc"
+    | "msi"
+    | "datamatrix";
+
+type TCrcMode = "mod10" | "mod11";
+
+interface TCrcSettings {
+    crc1?: TCrcMode;
+    crc2?: TCrcMode;
+}
+
+type TCrcOption = boolean | TCrcSettings;
+
+interface TBarcodeInput {
+    code: string;
+    crc?: TCrcOption;
+    rect?: boolean;
+}
+
+interface TBarcodeSettings {
+    path?: string;
+    toFile?: boolean;
+    width?: number;
+    barWidth?: number;
+    barHeight?: number;
+    moduleSize?: number;
+    showHRI?: boolean;
+    addQuietZone?: boolean;
+    marginHRI?: number;
+    bgColor?: string;
+    color?: string;
+    fontSize?: number;
+    output?: string;
+    posX?: number;
+    posY?: number;
+}
+
+/** Settings after defaults have been applied. */
+type TSettings = Required<TBarcodeSettings>;
+
+type TBarcodeCallback = (written: boolean) => void;
+
+type TBarcodeResult = string | boolean | undefined;
+
+type TMatrix = (string | number)[][];
+
+type TDigit = string | TMatrix;
+
+/* -------------------------------------------------------------------------- */
+
+const impl = {
     settings: {
         path: "barcode",
         toFile:false,
@@ -36,25 +101,23 @@ var barcode = {
         posX: 0,
         posY: 0
     },
-    intval: function (val) {
-        var type = typeof( val );
-        if (type === 'string') {
-            val = val.replace(/[^0-9-.]/g, "");
-            val = parseInt(val * 1, 10);
-            return isNaN(val) || !isFinite(val) ? 0 : val;
+    intval: function (val: unknown): number {
+        if (typeof val === "string") {
+            const parsed = parseInt(String(Number(val.replace(/[^0-9-.]/g, ""))), 10);
+            return isNaN(parsed) || !isFinite(parsed) ? 0 : parsed;
         }
-        return type === 'number' && isFinite(val) ? Math.floor(val) : 0;
+        return typeof val === "number" && isFinite(val) ? Math.floor(val) : 0;
     },
     i25: { // std25 int25
         encoding: ["NNWWN", "WNNNW", "NWNNW", "WWNNN", "NNWNW", "WNWNN", "NWWNN", "NNNWW", "WNNWN", "NWNWN"],
-        compute: function (code, crc, type) {
+        compute: function (code: string, crc: TCrcOption | undefined, type: "std25" | "int25"): string {
             if (!crc) {
                 if (code.length % 2 != 0) code = '0' + code;
             } else {
                 if ((type == "int25") && (code.length % 2 == 0)) code = '0' + code;
-                var odd = true, v, sum = 0;
-                for (var i = code.length - 1; i > -1; i--) {
-                    v = barcode.intval(code.charAt(i));
+                let odd = true, v = 0, sum = 0;
+                for (let i = code.length - 1; i > -1; i--) {
+                    v = impl.intval(code.charAt(i));
                     if (isNaN(v)) return ("");
                     sum += odd ? 3 * v : v;
                     odd = !odd;
@@ -63,12 +126,12 @@ var barcode = {
             }
             return (code);
         },
-        getDigit: function (code, crc, type) {
+        getDigit: function (code: string, crc: TCrcOption | undefined, type: "std25" | "int25"): string {
             code = this.compute(code, crc, type);
             if (code == "") return ("");
-            result = "";
+            let result = "";
 
-            var i, j;
+            let i: number, j: number;
             if (type == "int25") {
                 // Interleaved 2 of 5
 
@@ -76,15 +139,15 @@ var barcode = {
                 result += "1010";
 
                 // digits + CRC
-                var c1, c2;
+                let c1 = "", c2 = "";
                 for (i = 0; i < code.length / 2; i++) {
                     c1 = code.charAt(2 * i);
                     c2 = code.charAt(2 * i + 1);
                     for (j = 0; j < 5; j++) {
                         result += '1';
-                        if (this.encoding[c1].charAt(j) == 'W') result += '1';
+                        if (this.encoding[Number(c1)].charAt(j) == 'W') result += '1';
                         result += '0';
-                        if (this.encoding[c2].charAt(j) == 'W') result += '0';
+                        if (this.encoding[Number(c2)].charAt(j) == 'W') result += '0';
                     }
                 }
                 // stop
@@ -98,12 +161,12 @@ var barcode = {
                 result += "11011010";
 
                 // digits + CRC
-                var c;
-                for (var i = 0; i < code.length; i++) {
+                let c = "";
+                for (let i = 0; i < code.length; i++) {
                     c = code.charAt(i);
                     for (j = 0; j < 5; j++) {
                         result += '1';
-                        if (this.encoding[c].charAt(j) == 'W') result += "11";
+                        if (this.encoding[Number(c)].charAt(j) == 'W') result += "11";
                         result += '0';
                     }
                 }
@@ -125,14 +188,14 @@ var barcode = {
             ["0110111", "0001001", "1001000"],
             ["0001011", "0010111", "1110100"]],
         first: ["000000", "001011", "001101", "001110", "010011", "011001", "011100", "010101", "010110", "011010"],
-        getDigit: function (code, type) {
+        getDigit: function (code: string, type: "ean8" | "ean13"): string {
             // Check len (12 for ean13, 7 for ean8)
-            var len = type == "ean8" ? 7 : 12;
+            const len = type == "ean8" ? 7 : 12;
             code = code.substring(0, len);
             if (code.length != len) return ("");
             // Check each digit is numeric
-            var c;
-            for (var i = 0; i < code.length; i++) {
+            let c = "";
+            for (let i = 0; i < code.length; i++) {
                 c = code.charAt(i);
                 if ((c < '0') || (c > '9')) return ("");
             }
@@ -140,74 +203,74 @@ var barcode = {
             code = this.compute(code, type);
 
             // process analyse
-            var result = "101"; // start
+            let result = "101"; // start
 
             if (type == "ean8") {
 
                 // process left part
-                for (var i = 0; i < 4; i++) {
-                    result += this.encoding[barcode.intval(code.charAt(i))][0];
+                for (let i = 0; i < 4; i++) {
+                    result += this.encoding[impl.intval(code.charAt(i))][0];
                 }
 
                 // center guard bars
                 result += "01010";
 
                 // process right part
-                for (var i = 4; i < 8; i++) {
-                    result += this.encoding[barcode.intval(code.charAt(i))][2];
+                for (let i = 4; i < 8; i++) {
+                    result += this.encoding[impl.intval(code.charAt(i))][2];
                 }
 
             } else { // ean13
                 // extract first digit and get sequence
-                var seq = this.first[barcode.intval(code.charAt(0))];
+                const seq = this.first[impl.intval(code.charAt(0))];
 
                 // process left part
-                for (var i = 1; i < 7; i++) {
-                    result += this.encoding[barcode.intval(code.charAt(i))][barcode.intval(seq.charAt(i - 1))];
+                for (let i = 1; i < 7; i++) {
+                    result += this.encoding[impl.intval(code.charAt(i))][impl.intval(seq.charAt(i - 1))];
                 }
 
                 // center guard bars
                 result += "01010";
 
                 // process right part
-                for (var i = 7; i < 13; i++) {
-                    result += this.encoding[barcode.intval(code.charAt(i))][2];
+                for (let i = 7; i < 13; i++) {
+                    result += this.encoding[impl.intval(code.charAt(i))][2];
                 }
             } // ean13
 
             result += "101"; // stop
             return (result);
         },
-        compute: function (code, type) {
-            var len = type == "ean13" ? 12 : 7;
+        compute: function (code: string, type: "ean8" | "ean13"): string {
+            const len = type == "ean13" ? 12 : 7;
             code = code.substring(0, len);
-            var sum = 0, odd = true;
-            for (var i = code.length - 1; i > -1; i--) {
-                sum += (odd ? 3 : 1) * barcode.intval(code.charAt(i));
+            let sum = 0, odd = true;
+            for (let i = code.length - 1; i > -1; i--) {
+                sum += (odd ? 3 : 1) * impl.intval(code.charAt(i));
                 odd = !odd;
             }
             return (code + ((10 - sum % 10) % 10).toString());
         }
     },
     upc: {
-        getDigit: function (code) {
+        getDigit: function (code: string): string {
             if (code.length < 12) {
                 code = '0' + code;
             }
-            return barcode.ean.getDigit(code, 'ean13');
+            return impl.ean.getDigit(code, 'ean13');
         },
-        compute: function (code) {
+        compute: function (code: string): string {
             if (code.length < 12) {
                 code = '0' + code;
             }
-            return barcode.ean.compute(code, 'ean13').substr(1);
+            return impl.ean.compute(code, 'ean13').substr(1);
         }
     },
     msi: {
         encoding: ["100100100100", "100100100110", "100100110100", "100100110110",
             "100110100100", "100110100110", "100110110100", "100110110110",
             "110100100100", "110100100110"],
-        compute: function (code, crc) {
+        compute: function (code: string, crc: TCrcOption | undefined): string {
             if (typeof(crc) == "object") {
                 if (crc.crc1 == "mod10") {
                     code = this.computeMod10(code);
@@ -224,36 +287,37 @@ var barcode = {
             }
             return (code);
         },
-        computeMod10: function (code) {
-            var i,
-                toPart1 = code.length % 2;
-            var n1 = 0, sum = 0;
+        computeMod10: function (code: string): string {
+            let i: number,
+                toPart1 = code.length % 2 !== 0;
+            let n1 = 0, sum = 0;
             for (i = 0; i < code.length; i++) {
                 if (toPart1) {
-                    n1 = 10 * n1 + barcode.intval(code.charAt(i));
+                    n1 = 10 * n1 + impl.intval(code.charAt(i));
                 } else {
-                    sum += barcode.intval(code.charAt(i));
+                    sum += impl.intval(code.charAt(i));
                 }
                 toPart1 = !toPart1;
             }
-            var s1 = (2 * n1).toString();
+            const s1 = (2 * n1).toString();
             for (i = 0; i < s1.length; i++) {
-                sum += barcode.intval(s1.charAt(i));
+                sum += impl.intval(s1.charAt(i));
             }
             return (code + ((10 - sum % 10) % 10).toString());
         },
-        computeMod11: function (code) {
-            var sum = 0, weight = 2;
-            for (var i = code.length - 1; i >= 0; i--) {
-                sum += weight * barcode.intval(code.charAt(i));
+        computeMod11: function (code: string): string {
+            let sum = 0, weight = 2;
+            for (let i = code.length - 1; i >= 0; i--) {
+                sum += weight * impl.intval(code.charAt(i));
                 weight = weight == 7 ? 2 : weight + 1;
             }
             return (code + ((11 - sum % 11) % 11).toString());
         },
-        getDigit: function (code, crc) {
-            var table = "0123456789";
-            var index = 0;
-            var result = "";
+        getDigit: function (code: string, crc: TCrcOption | undefined): string {
+            const table = "0123456789";
+            let index = 0;
+            let result = "";
+            let i: number;
 
             code = this.compute(code, false);
 
@@ -277,9 +341,9 @@ var barcode = {
         encoding: ["101011", "1101011", "1001011", "1100101",
             "1011011", "1101101", "1001101", "1010011",
             "1101001", "110101", "101101"],
-        getDigit: function (code) {
-            var table = "0123456789-";
-            var i, index, result = "", intercharacter = '0'
+        getDigit: function (code: string): string {
+            const table = "0123456789-";
+            let i: number, index: number, result = "", intercharacter = '0'
 
             // start
             result = "1011001" + intercharacter;
@@ -292,7 +356,7 @@ var barcode = {
             }
 
             // checksum
-            var weightC = 0,
+            let weightC = 0,
                 weightSumC = 0,
                 weightK = 1, // start at 1 because the right-most character is "C" checksum
                 weightSumK = 0;
@@ -306,9 +370,9 @@ var barcode = {
                 weightSumK += weightK * index;
             }
 
-            var c = weightSumC % 11;
+            const c = weightSumC % 11;
             weightSumK += c;
-            var k = weightSumK % 11;
+            const k = weightSumK % 11;
 
             result += this.encoding[c] + intercharacter;
 
@@ -334,9 +398,9 @@ var barcode = {
             "110011010101", "100101101011", "110010110101", "100110110101",
             "100101011011", "110010101101", "100110101101", "100100100101",
             "100100101001", "100101001001", "101001001001", "100101101101"],
-        getDigit: function (code) {
-            var table = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-. $/+%*";
-            var i, index, result = "", intercharacter = '0';
+        getDigit: function (code: string): string {
+            const table = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-. $/+%*";
+            let i: number, index: number, result = "", intercharacter = '0';
 
             if (code.indexOf('*') >= 0) return ("");
 
@@ -365,9 +429,9 @@ var barcode = {
             "100101110", "111010100", "111010010", "111001010",
             "101101110", "101110110", "110101110", "100100110",
             "111011010", "111010110", "100110010", "101011110"],
-        getDigit: function (code, crc) {
-            var table = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-. $/+%____*", // _ => ($), (%), (/) et (+)
-                c, result = "";
+        getDigit: function (code: string, crc: TCrcOption | undefined): string {
+            let table = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-. $/+%____*", // _ => ($), (%), (/) et (+)
+                c = "", index = 0, i = 0, result = "";
 
             if (code.indexOf('*') >= 0) return ("");
 
@@ -386,7 +450,7 @@ var barcode = {
 
             // checksum
             if (crc) {
-                var weightC = 0,
+                let weightC = 0,
                     weightSumC = 0,
                     weightK = 1, // start at 1 because the right-most character is "C" checksum
                     weightSumK = 0;
@@ -400,12 +464,12 @@ var barcode = {
                     weightSumK += weightK * index;
                 }
 
-                var c = weightSumC % 47;
-                weightSumK += c;
-                var k = weightSumK % 47;
+                const checksumC = weightSumC % 47;
+                weightSumK += checksumC;
+                const checksumK = weightSumK % 47;
 
-                result += this.encoding[c];
-                result += this.encoding[k];
+                result += this.encoding[checksumC];
+                result += this.encoding[checksumK];
             }
 
             // stop : *
@@ -444,14 +508,14 @@ var barcode = {
             "10111100010", "11110101000", "11110100010", "10111011110",
             "10111101110", "11101011110", "11110101110", "11010000100",
             "11010010000", "11010011100", "11000111010"],
-        getDigit: function (code) {
-            var tableB = " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~";
-            var result = "";
-            var sum = 0;
-            var isum = 0;
-            var i = 0;
-            var j = 0;
-            var value = 0;
+        getDigit: function (code: string): string {
+            const tableB = " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~";
+            let result = "";
+            let sum = 0;
+            let isum = 0;
+            let i = 0;
+            let j = 0;
+            let value = 0;
 
             // check each characters
             for (i = 0; i < code.length; i++) {
@@ -459,11 +523,11 @@ var barcode = {
             }
 
             // check firsts characters : start with C table only if enought numeric
-            var tableCActivated = code.length > 1;
-            var c = '';
+            let tableCActivated = code.length > 1;
+            let c = '';
             for (i = 0; i < 3 && i < code.length; i++) {
                 c = code.charAt(i);
-                tableCActivated &= c >= '0' && c <= '9';
+                tableCActivated = tableCActivated && c >= '0' && c <= '9';
             }
 
             sum = tableCActivated ? 105 : 104;
@@ -493,7 +557,7 @@ var barcode = {
                 }
 
                 if (tableCActivated) {
-                    value = barcode.intval(code.charAt(i) + code.charAt(i + 1)); // Add two characters (numeric)
+                    value = impl.intval(code.charAt(i) + code.charAt(i + 1)); // Add two characters (numeric)
                     i += 2;
                 } else {
                     value = tableB.indexOf(code.charAt(i)); // Add one character
@@ -521,9 +585,9 @@ var barcode = {
             "100110101", "110100101", "101001101", "101100101",
             "1101011011", "1101101011", "1101101101", "1011011011",
             "1011001001", "1010010011", "1001001011", "1010011001"],
-        getDigit: function (code) {
-            var table = "0123456789-$:/.+";
-            var i, index, result = "", intercharacter = '0';
+        getDigit: function (code: string): string {
+            const table = "0123456789-$:/.+";
+            let i: number, index: number, result = "", intercharacter = '0';
 
             // add start : A->D : arbitrary choose A
             result += this.encoding[16] + intercharacter;
@@ -603,31 +667,31 @@ var barcode = {
             37, 74, 148, 5, 10, 20, 40, 80, 160, 109, 218, 153, 31, 62, 124, 248,
             221, 151, 3, 6, 12, 24, 48, 96, 192, 173, 119, 238, 241, 207, 179, 75,
             150, 1],
-        champGaloisMult: function (a, b) {  // MULTIPLICATION IN GALOIS FIELD GF(2^8)
+        champGaloisMult: function (a: number, b: number): number {  // MULTIPLICATION IN GALOIS FIELD GF(2^8)
             if (!a || !b) return 0;
             return this.aLogTab[(this.logTab[a] + this.logTab[b]) % 255];
         },
-        champGaloisDoub: function (a, b) {  // THE OPERATION a * 2^b IN GALOIS FIELD GF(2^8)
+        champGaloisDoub: function (a: number, b: number): number {  // THE OPERATION a * 2^b IN GALOIS FIELD GF(2^8)
             if (!a) return 0;
             if (!b) return a;
             return this.aLogTab[(this.logTab[a] + b) % 255];
         },
-        champGaloisSum: function (a, b) { // SUM IN GALOIS FIELD GF(2^8)
+        champGaloisSum: function (a: number, b: number): number { // SUM IN GALOIS FIELD GF(2^8)
             return a ^ b;
         },
-        selectIndex: function (dataCodeWordsCount, rectangular) { // CHOOSE THE GOOD INDEX FOR TABLES
+        selectIndex: function (dataCodeWordsCount: number, rectangular: boolean): number { // CHOOSE THE GOOD INDEX FOR TABLES
             if ((dataCodeWordsCount < 1 || dataCodeWordsCount > 1558) && !rectangular) return -1;
             if ((dataCodeWordsCount < 1 || dataCodeWordsCount > 49) && rectangular)  return -1;
 
-            var n = 0;
+            let n = 0;
             if (rectangular) n = 24;
 
             while (this.dataCWCount[n] < dataCodeWordsCount) n++;
             return n;
         },
-        encodeDataCodeWordsASCII: function (text) {
-            var dataCodeWords = new Array();
-            var n = 0, i, c;
+        encodeDataCodeWordsASCII: function (text: string): number[] {
+            const dataCodeWords = new Array<number>();
+            let n = 0, i: number, c: number;
             for (i = 0; i < text.length; i++) {
                 c = text.charCodeAt(i);
                 if (c > 127) {
@@ -644,18 +708,18 @@ var barcode = {
             }
             return dataCodeWords;
         },
-        addPadCW: function (tab, from, to) {
+        addPadCW: function (tab: number[], from: number, to: number): void {
             if (from >= to) return;
             tab[from] = 129;
-            var r, i;
+            let r: number, i: number;
             for (i = from + 1; i < to; i++) {
                 r = ((149 * (i + 1)) % 253) + 1;
                 tab[i] = (129 + r) % 254;
             }
         },
-        calculSolFactorTable: function (solomonCWCount) { // CALCULATE THE REED SOLOMON FACTORS
-            var g = new Array();
-            var i, j;
+        calculSolFactorTable: function (solomonCWCount: number): number[] { // CALCULATE THE REED SOLOMON FACTORS
+            const g = new Array<number>();
+            let i: number, j: number;
 
             for (i = 0; i <= solomonCWCount; i++) g[i] = 1;
 
@@ -667,12 +731,12 @@ var barcode = {
             }
             return g;
         },
-        addReedSolomonCW: function (nSolomonCW, coeffTab, nDataCW, dataTab, blocks) { // Add the Reed Solomon codewords
-            var temp = 0;
-            var errorBlocks = nSolomonCW / blocks;
-            var correctionCW = new Array();
+        addReedSolomonCW: function (nSolomonCW: number, coeffTab: number[], nDataCW: number, dataTab: number[], blocks: number): number[] { // Add the Reed Solomon codewords
+            let temp = 0;
+            const errorBlocks = nSolomonCW / blocks;
+            const correctionCW = new Array<number>();
 
-            var i, j, k;
+            let i: number, j: number, k: number;
             for (k = 0; k < blocks; k++) {
                 for (i = 0; i < errorBlocks; i++) correctionCW[i] = 0;
 
@@ -696,17 +760,17 @@ var barcode = {
             }
             return dataTab;
         },
-        getBits: function (entier) { // Transform integer to tab of bits
-            var bits = new Array();
-            for (var i = 0; i < 8; i++) {
+        getBits: function (entier: number): number[] { // Transform integer to tab of bits
+            const bits = new Array<number>();
+            for (let i = 0; i < 8; i++) {
                 bits[i] = entier & (128 >> i) ? 1 : 0;
             }
             return bits;
         },
-        next: function (etape, totalRows, totalCols, codeWordsBits, datamatrix, assigned) { // Place codewords into the matrix
-            var chr = 0; // Place of the 8st bit from the first character to [4][0]
-            var row = 4;
-            var col = 0;
+        next: function (etape: number, totalRows: number, totalCols: number, codeWordsBits: number[][], datamatrix: TMatrix, assigned: TMatrix): void { // Place codewords into the matrix
+            let chr = 0; // Place of the 8st bit from the first character to [4][0]
+            let row = 4;
+            let col = 0;
 
             do {
                 // Check for a special case of corner
@@ -750,7 +814,7 @@ var barcode = {
                 col += 1;
             } while ((row < totalRows) || (col < totalCols));
         },
-        patternShapeStandard: function (datamatrix, assigned, bits, row, col, totalRows, totalCols) { // Place bits in the matrix (standard or special case)
+        patternShapeStandard: function (datamatrix: TMatrix, assigned: TMatrix, bits: number[], row: number, col: number, totalRows: number, totalCols: number): void { // Place bits in the matrix (standard or special case)
             this.placeBitInDatamatrix(datamatrix, assigned, bits[0], row - 2, col - 2, totalRows, totalCols);
             this.placeBitInDatamatrix(datamatrix, assigned, bits[1], row - 2, col - 1, totalRows, totalCols);
             this.placeBitInDatamatrix(datamatrix, assigned, bits[2], row - 1, col - 2, totalRows, totalCols);
@@ -760,7 +824,7 @@ var barcode = {
             this.placeBitInDatamatrix(datamatrix, assigned, bits[6], row, col - 1, totalRows, totalCols);
             this.placeBitInDatamatrix(datamatrix, assigned, bits[7], row, col, totalRows, totalCols);
         },
-        patternShapeSpecial1: function (datamatrix, assigned, bits, totalRows, totalCols) {
+        patternShapeSpecial1: function (datamatrix: TMatrix, assigned: TMatrix, bits: number[], totalRows: number, totalCols: number): void {
             this.placeBitInDatamatrix(datamatrix, assigned, bits[0], totalRows - 1, 0, totalRows, totalCols);
             this.placeBitInDatamatrix(datamatrix, assigned, bits[1], totalRows - 1, 1, totalRows, totalCols);
             this.placeBitInDatamatrix(datamatrix, assigned, bits[2], totalRows - 1, 2, totalRows, totalCols);
@@ -770,7 +834,7 @@ var barcode = {
             this.placeBitInDatamatrix(datamatrix, assigned, bits[6], 2, totalCols - 1, totalRows, totalCols);
             this.placeBitInDatamatrix(datamatrix, assigned, bits[7], 3, totalCols - 1, totalRows, totalCols);
         },
-        patternShapeSpecial2: function (datamatrix, assigned, bits, totalRows, totalCols) {
+        patternShapeSpecial2: function (datamatrix: TMatrix, assigned: TMatrix, bits: number[], totalRows: number, totalCols: number): void {
             this.placeBitInDatamatrix(datamatrix, assigned, bits[0], totalRows - 3, 0, totalRows, totalCols);
             this.placeBitInDatamatrix(datamatrix, assigned, bits[1], totalRows - 2, 0, totalRows, totalCols);
             this.placeBitInDatamatrix(datamatrix, assigned, bits[2], totalRows - 1, 0, totalRows, totalCols);
@@ -780,7 +844,7 @@ var barcode = {
             this.placeBitInDatamatrix(datamatrix, assigned, bits[6], 0, totalCols - 1, totalRows, totalCols);
             this.placeBitInDatamatrix(datamatrix, assigned, bits[7], 1, totalCols - 1, totalRows, totalCols);
         },
-        patternShapeSpecial3: function (datamatrix, assigned, bits, totalRows, totalCols) {
+        patternShapeSpecial3: function (datamatrix: TMatrix, assigned: TMatrix, bits: number[], totalRows: number, totalCols: number): void {
             this.placeBitInDatamatrix(datamatrix, assigned, bits[0], totalRows - 3, 0, totalRows, totalCols);
             this.placeBitInDatamatrix(datamatrix, assigned, bits[1], totalRows - 2, 0, totalRows, totalCols);
             this.placeBitInDatamatrix(datamatrix, assigned, bits[2], totalRows - 1, 0, totalRows, totalCols);
@@ -790,7 +854,7 @@ var barcode = {
             this.placeBitInDatamatrix(datamatrix, assigned, bits[6], 2, totalCols - 1, totalRows, totalCols);
             this.placeBitInDatamatrix(datamatrix, assigned, bits[7], 3, totalCols - 1, totalRows, totalCols);
         },
-        patternShapeSpecial4: function (datamatrix, assigned, bits, totalRows, totalCols) {
+        patternShapeSpecial4: function (datamatrix: TMatrix, assigned: TMatrix, bits: number[], totalRows: number, totalCols: number): void {
             this.placeBitInDatamatrix(datamatrix, assigned, bits[0], totalRows - 1, 0, totalRows, totalCols);
             this.placeBitInDatamatrix(datamatrix, assigned, bits[1], totalRows - 1, totalCols - 1, totalRows, totalCols);
             this.placeBitInDatamatrix(datamatrix, assigned, bits[2], 0, totalCols - 3, totalRows, totalCols);
@@ -800,7 +864,7 @@ var barcode = {
             this.placeBitInDatamatrix(datamatrix, assigned, bits[6], 1, totalCols - 2, totalRows, totalCols);
             this.placeBitInDatamatrix(datamatrix, assigned, bits[7], 1, totalCols - 1, totalRows, totalCols);
         },
-        placeBitInDatamatrix: function (datamatrix, assigned, bit, row, col, totalRows, totalCols) { // Put a bit into the matrix
+        placeBitInDatamatrix: function (datamatrix: TMatrix, assigned: TMatrix, bit: number, row: number, col: number, totalRows: number, totalCols: number): void { // Put a bit into the matrix
             if (row < 0) {
                 row += totalRows;
                 col += 4 - ((totalRows + 4) % 8);
@@ -814,20 +878,20 @@ var barcode = {
                 assigned[row][col] = 1;
             }
         },
-        addFinderPattern: function (datamatrix, rowsRegion, colsRegion, rowsRegionCW, colsRegionCW) { // Add the finder pattern
-            var totalRowsCW = (rowsRegionCW + 2) * rowsRegion;
-            var totalColsCW = (colsRegionCW + 2) * colsRegion;
+        addFinderPattern: function (datamatrix: number[][], rowsRegion: number, colsRegion: number, rowsRegionCW: number, colsRegionCW: number): number[][] { // Add the finder pattern
+            const totalRowsCW = (rowsRegionCW + 2) * rowsRegion;
+            const totalColsCW = (colsRegionCW + 2) * colsRegion;
 
-            var datamatrixTemp = new Array();
-            datamatrixTemp[0] = new Array();
-            for (var j = 0; j < totalColsCW + 2; j++) {
+            const datamatrixTemp = new Array<number[]>();
+            datamatrixTemp[0] = new Array<number>();
+            for (let j = 0; j < totalColsCW + 2; j++) {
                 datamatrixTemp[0][j] = 0;
             }
-            for (var i = 0; i < totalRowsCW; i++) {
-                datamatrixTemp[i + 1] = new Array();
+            for (let i = 0; i < totalRowsCW; i++) {
+                datamatrixTemp[i + 1] = new Array<number>();
                 datamatrixTemp[i + 1][0] = 0;
                 datamatrixTemp[i + 1][totalColsCW + 1] = 0;
-                for (var j = 0; j < totalColsCW; j++) {
+                for (let j = 0; j < totalColsCW; j++) {
                     if (i % (rowsRegionCW + 2) == 0) {
                         if (j % 2 == 0) {
                             datamatrixTemp[i + 1][j + 1] = 1;
@@ -846,51 +910,51 @@ var barcode = {
                         datamatrixTemp[i + 1][j + 1] = 1;
                     } else {
                         datamatrixTemp[i + 1][j + 1] = 0;
-                        datamatrixTemp[i + 1][j + 1] = datamatrix[i - 1 - (2 * (parseInt(i / (rowsRegionCW + 2))))][j - 1 - (2 * (parseInt(j / (colsRegionCW + 2))))];
+                        datamatrixTemp[i + 1][j + 1] = datamatrix[i - 1 - (2 * (parseInt(String(i / (rowsRegionCW + 2)), 10)))][j - 1 - (2 * (parseInt(String(j / (colsRegionCW + 2)), 10)))];
                     }
                 }
             }
-            datamatrixTemp[totalRowsCW + 1] = new Array();
-            for (var j = 0; j < totalColsCW + 2; j++) {
+            datamatrixTemp[totalRowsCW + 1] = new Array<number>();
+            for (let j = 0; j < totalColsCW + 2; j++) {
                 datamatrixTemp[totalRowsCW + 1][j] = 0;
             }
             return datamatrixTemp;
         },
-        getDigit: function (text, rectangular) {
-            var dataCodeWords = this.encodeDataCodeWordsASCII(text); // Code the text in the ASCII mode
-            var dataCWCount = dataCodeWords.length;
-            var index = this.selectIndex(dataCWCount, rectangular); // Select the index for the data tables
-            var totalDataCWCount = this.dataCWCount[index]; // Number of data CW
-            var solomonCWCount = this.solomonCWCount[index]; // Number of Reed Solomon CW
-            var totalCWCount = totalDataCWCount + solomonCWCount; // Number of CW
-            var rowsTotal = this.lengthRows[index]; // Size of symbol
-            var colsTotal = this.lengthCols[index];
-            var rowsRegion = this.regionRows[index]; // Number of region
-            var colsRegion = this.regionCols[index];
-            var rowsRegionCW = this.dataRegionRows[index];
-            var colsRegionCW = this.dataRegionCols[index];
-            var rowsLengthMatrice = rowsTotal - 2 * rowsRegion; // Size of matrice data
-            var colsLengthMatrice = colsTotal - 2 * colsRegion;
-            var blocks = this.interleavedBlocks[index];  // Number of Reed Solomon blocks
-            var errorBlocks = (solomonCWCount / blocks);
+        getDigit: function (text: string, rectangular: boolean): TMatrix {
+            const dataCodeWords = this.encodeDataCodeWordsASCII(text); // Code the text in the ASCII mode
+            const dataCWCount = dataCodeWords.length;
+            const index = this.selectIndex(dataCWCount, rectangular); // Select the index for the data tables
+            const totalDataCWCount = this.dataCWCount[index]; // Number of data CW
+            const solomonCWCount = this.solomonCWCount[index]; // Number of Reed Solomon CW
+            const totalCWCount = totalDataCWCount + solomonCWCount; // Number of CW
+            const rowsTotal = this.lengthRows[index]; // Size of symbol
+            const colsTotal = this.lengthCols[index];
+            const rowsRegion = this.regionRows[index]; // Number of region
+            const colsRegion = this.regionCols[index];
+            const rowsRegionCW = this.dataRegionRows[index];
+            const colsRegionCW = this.dataRegionCols[index];
+            const rowsLengthMatrice = rowsTotal - 2 * rowsRegion; // Size of matrice data
+            const colsLengthMatrice = colsTotal - 2 * colsRegion;
+            const blocks = this.interleavedBlocks[index];  // Number of Reed Solomon blocks
+            const errorBlocks = (solomonCWCount / blocks);
 
             this.addPadCW(dataCodeWords, dataCWCount, totalDataCWCount); // Add codewords pads
 
-            var g = this.calculSolFactorTable(errorBlocks); // Calculate correction coefficients
+            const g = this.calculSolFactorTable(errorBlocks); // Calculate correction coefficients
 
             this.addReedSolomonCW(solomonCWCount, g, totalDataCWCount, dataCodeWords, blocks); // Add Reed Solomon codewords
 
-            var codeWordsBits = new Array(); // Calculte bits from codewords
-            for (var i = 0; i < totalCWCount; i++) {
+            const codeWordsBits = new Array<number[]>(); // Calculte bits from codewords
+            for (let i = 0; i < totalCWCount; i++) {
                 codeWordsBits[i] = this.getBits(dataCodeWords[i]);
             }
 
-            var datamatrix = new Array(); // Put data in the matrix
-            var assigned = new Array();
+            let datamatrix = new Array<number[]>(); // Put data in the matrix
+            const assigned = new Array<number[]>();
 
-            for (var i = 0; i < colsLengthMatrice; i++) {
-                datamatrix[i] = new Array();
-                assigned[i] = new Array();
+            for (let i = 0; i < colsLengthMatrice; i++) {
+                datamatrix[i] = new Array<number>();
+                assigned[i] = new Array<number>();
             }
 
             // Add the bottom-right corner if needed
@@ -917,46 +981,46 @@ var barcode = {
     // little endian convertor
     lec: {
         // convert an int
-        cInt: function (value, byteCount) {
-            var le = '';
-            for (var i = 0; i < byteCount; i++) {
+        cInt: function (value: number, byteCount: number): string {
+            let le = '';
+            for (let i = 0; i < byteCount; i++) {
                 le += String.fromCharCode(value & 0xFF);
                 value = value >> 8;
             }
             return le;
         },
         // return a byte string from rgb values
-        cRgb: function (r, g, b) {
+        cRgb: function (r: number, g: number, b: number): string {
             return String.fromCharCode(b) + String.fromCharCode(g) + String.fromCharCode(r);
         },
         // return a byte string from a hex string color
-        cHexColor: function (hex) {
-            var v = parseInt('0x' + hex.substr(1));
-            var b = v & 0xFF;
+        cHexColor: function (hex: string): string {
+            let v = parseInt('0x' + hex.substr(1));
+            const b = v & 0xFF;
             v = v >> 8;
-            var g = v & 0xFF;
-            var r = v >> 8;
+            const g = v & 0xFF;
+            const r = v >> 8;
             return (this.cRgb(r, g, b));
         }
     },
-    hexToRGB: function (hex) {
-        var v = parseInt('0x' + hex.substr(1));
-        var b = v & 0xFF;
+    hexToRGB: function (hex: string): { r: number; g: number; b: number } {
+        let v = parseInt('0x' + hex.substr(1));
+        const b = v & 0xFF;
         v = v >> 8;
-        var g = v & 0xFF;
-        var r = v >> 8;
+        const g = v & 0xFF;
+        const r = v >> 8;
         return ({r: r, g: g, b: b});
     },
     // test if a string is a hexa string color (like #FF0000)
-    isHexColor: function (value) {
-        var r = new RegExp("#[0-91-F]", "gi");
+    isHexColor: function (value: string): RegExpMatchArray | null {
+        const r = new RegExp("#[0-91-F]", "gi");
         return value.match(r);
     },
     // encode data in base64
-    base64Encode: function (value) {
-        var r = '', c1, c2, c3, b1, b2, b3, b4;
-        var k = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=";
-        var i = 0;
+    base64Encode: function (value: string): string {
+        let r = "", c1: number, c2: number, c3: number, b1: number, b2: number, b3: number, b4: number;
+        const k = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=";
+        let i = 0;
         while (i < value.length) {
             c1 = value.charCodeAt(i++);
             c2 = value.charCodeAt(i++);
@@ -972,49 +1036,50 @@ var barcode = {
         return r;
     },
     // convert a bit string to an array of array of bit char
-    bitStringTo2DArray: function (digit) {
-        var d = [];
+    bitStringTo2DArray: function (digit: string): TMatrix {
+        const d: TMatrix = [];
         d[0] = [];
-        for (var i = 0; i < digit.length; i++) d[0][i] = digit.charAt(i);
+        for (let i = 0; i < digit.length; i++) d[0][i] = digit.charAt(i);
         return (d);
     },
 
     // svg barcode renderer
-    digitToSvgRenderer: function (settings, digit, hri, callback, mwi, mhi) {
-        var lines = digit.length;
-        var columns = digit[0].length;
+    digitToSvgRenderer: function (settings: TSettings, digit: TMatrix, hri: string, callback: TBarcodeCallback | undefined, mwi: number, mhi: number): TBarcodeResult {
+        const lines = digit.length;
+        const columns = digit[0].length;
 
-        var width = settings.width;
-        var mw = width/columns;
-        var mh = mhi;
-        var height = mh * lines;
+        const width = settings.width;
+        const mw = width/columns;
+        const mh = mhi;
+        let height = mh * lines;
+        let fontSize = 0;
         if (settings.showHRI) {
-            var fontSize = barcode.intval(settings.fontSize);
-            height += barcode.intval(settings.marginHRI) + fontSize;
+            fontSize = impl.intval(settings.fontSize);
+            height += impl.intval(settings.marginHRI) + fontSize;
         }
-        var svg ='<svg xmlns="http://www.w3.org/2000/svg" version="1.1" width="' + width +'px" height="' + height +'px" viewBox="0 0 ' + width + ' ' + height + '" >';
+        let svg ='<svg xmlns="http://www.w3.org/2000/svg" version="1.1" width="' + width +'px" height="' + height +'px" viewBox="0 0 ' + width + ' ' + height + '" >';
 
         if(settings.bgColor !== 'transparent'){
             // background
             svg += '<rect width="' + width + '" height="' + height + '" x="0" y="0" fill="' + settings.bgColor + '" />';
         }
 
-        var bar1 = '<rect width="&W" height="' + mh + '" x="&X" y="&Y" fill="' + settings.color + '" />';
+        let bar1 = '<rect width="&W" height="' + mh + '" x="&X" y="&Y" fill="' + settings.color + '" />';
         if(settings.color === "#000000"){
             bar1 = '<rect width="&W" height="' + mh + '" x="&X" y="&Y"/>';
         }
-        var len, current;
-        for (var y = 0; y < lines; y++) {
+        let len: number, current: string | number;
+        for (let y = 0; y < lines; y++) {
             len = 0;
             current = digit[y][0];
-            for (var x = 0; x < columns; x++) {
+            for (let x = 0; x < columns; x++) {
                 if (current == digit[y][x]) {
                     len++;
                 } else {
                     if (current == '1') {
                         svg += bar1.replace("&W", (len * mw).toFixed(1))
                             .replace("&X", ((x - len) * mw).toFixed(1))
-                            .replace("&Y", y * mh);
+                            .replace("&Y", String(y * mh));
                     }
                     current = digit[y][x];
                     len = 1;
@@ -1034,28 +1099,28 @@ var barcode = {
         }
         svg += '</svg>';
         // svg footer
-        if(settings.toFile) {
-            return this.write(settings, svg, 'svg', callback);
-        }else{
-            return svg;
+        if (settings.toFile) {
+            this.write(settings, svg, "svg", callback);
+            return undefined;
         }
+        return svg;
     },
     // svg 1D barcode renderer
-    digitToSvg: function (settings, digit, hri, callback) {
-        var w = barcode.intval(settings.barWidth);
-        var h = barcode.intval(settings.barHeight);
+    digitToSvg: function (settings: TSettings, digit: string, hri: string, callback?: TBarcodeCallback): TBarcodeResult {
+        const w = impl.intval(settings.barWidth);
+        const h = impl.intval(settings.barHeight);
         return this.digitToSvgRenderer(settings, this.bitStringTo2DArray(digit), hri, callback, w, h);
     },
     // svg 2D barcode renderer
-    digitToSvg2D: function (settings, digit, hri, callback) {
-        var s = barcode.intval(settings.moduleSize);
+    digitToSvg2D: function (settings: TSettings, digit: TMatrix, hri: string, callback?: TBarcodeCallback): TBarcodeResult {
+        const s = impl.intval(settings.moduleSize);
         return this.digitToSvgRenderer(settings, digit, hri, callback, s, s);
     },
-    write: function (settings, data, type, callback) {
+    write: function (settings: TSettings, data: string, type: string, callback?: TBarcodeCallback): void {
         try {
-            var fs = require('fs');
-            fs.writeFile(settings.path + '.' + type, data, null, function (err) {
-                var result = true;
+            const fs: typeof import("fs") = require("fs");
+            fs.writeFile(settings.path + "." + type, data, null, function (err: NodeJS.ErrnoException | null) {
+                let result = true;
                 if (err) {
                     console.log(err);
                     result = false;
@@ -1068,76 +1133,84 @@ var barcode = {
                     return true;
                 }
             });
-        } catch (err) {
+        } catch (err: unknown) {
             console.error(err);
         }
     }
 
 };
 
-module.exports = function (datas, type, settings, callback) {
-    var digit = "",
-        hri = "",
-        code = "",
-        crc = true,
-        rect = false,
-        b2d = false;
+function barcode(
+    datas: string | TBarcodeInput,
+    type: TBarcodeType,
+    settings?: TBarcodeSettings,
+    callback?: TBarcodeCallback
+): TBarcodeResult {
+    let digit: TDigit = "";
+    let hri = "";
+    let code = "";
+    let crc: TCrcOption = true;
+    let rect = false;
+    let b2d = false;
 
-    if (typeof(datas) == "string") {
+    if (typeof datas === "string") {
         code = datas;
-    } else if (typeof(datas) == "object") {
-        code = typeof(datas.code) == "string" ? datas.code : "";
-        crc = typeof(datas.crc) != "undefined" ? datas.crc : true;
-        rect = typeof(datas.rect) != "undefined" ? datas.rect : false;
+    } else if (datas !== null && typeof datas === "object") {
+        code = typeof datas.code === "string" ? datas.code : "";
+        crc = typeof datas.crc !== "undefined" ? datas.crc : true;
+        rect = typeof datas.rect !== "undefined" ? datas.rect : false;
     }
-    if (code == "") return (false);
+    if (code === "") return false;
 
-    if (typeof(settings) == "undefined") settings = [];
-    for (var name in barcode.settings) {
-        if (settings[name] == undefined) settings[name] = barcode.settings[name];
+    if (typeof settings === "undefined") settings = {};
+    const raw = settings as Record<string, unknown>;
+    const defaults: Record<string, unknown> = { ...impl.settings };
+    for (const name in defaults) {
+        if (raw[name] == null) raw[name] = defaults[name];
     }
+    const opts = raw as TSettings;
 
     switch (type) {
         case "std25":
         case "int25":
-            digit = barcode.i25.getDigit(code, crc, type);
-            hri = barcode.i25.compute(code, crc, type);
+            digit = impl.i25.getDigit(code, crc, type);
+            hri = impl.i25.compute(code, crc, type);
             break;
         case "ean8":
         case "ean13":
-            digit = barcode.ean.getDigit(code, type);
-            hri = barcode.ean.compute(code, type);
+            digit = impl.ean.getDigit(code, type);
+            hri = impl.ean.compute(code, type);
             break;
         case "upc":
-            digit = barcode.upc.getDigit(code);
-            hri = barcode.upc.compute(code);
+            digit = impl.upc.getDigit(code);
+            hri = impl.upc.compute(code);
             break;
         case "code11":
-            digit = barcode.code11.getDigit(code);
+            digit = impl.code11.getDigit(code);
             hri = code;
             break;
         case "code39":
-            digit = barcode.code39.getDigit(code);
+            digit = impl.code39.getDigit(code);
             hri = code;
             break;
         case "code93":
-            digit = barcode.code93.getDigit(code, crc);
+            digit = impl.code93.getDigit(code, crc);
             hri = code;
             break;
         case "code128":
-            digit = barcode.code128.getDigit(code);
+            digit = impl.code128.getDigit(code);
             hri = code;
             break;
         case "codabar":
-            digit = barcode.codabar.getDigit(code);
+            digit = impl.codabar.getDigit(code);
             hri = code;
             break;
         case "msi":
-            digit = barcode.msi.getDigit(code, crc);
-            hri = barcode.msi.compute(code, crc);
+            digit = impl.msi.getDigit(code, crc);
+            hri = impl.msi.compute(code, crc);
             break;
         case "datamatrix":
-            digit = barcode.datamatrix.getDigit(code, rect);
+            digit = impl.datamatrix.getDigit(code, rect);
             hri = code;
             b2d = true;
             break;
@@ -1145,13 +1218,32 @@ module.exports = function (datas, type, settings, callback) {
     if (digit.length === 0) return false;
 
     // Quiet Zone
-    if (!b2d && settings.addQuietZone) digit = "0000000000" + digit + "0000000000";
+    if (!b2d && opts.addQuietZone) digit = "0000000000" + (digit as string) + "0000000000";
 
-    var fname = 'digitTo' + settings.output.charAt(0).toUpperCase() + settings.output.substr(1) + (b2d ? '2D' : '');
-    //if (typeof(barcode[fname]) == 'function' && settings.toFile === false) {
-    //    return barcode[fname](settings, digit, hri, callback);
-    //}else
-    if (typeof(barcode[fname]) == 'function') {
-        return barcode[fname](settings, digit, hri, callback);
+    const fname = "digitTo" + opts.output.charAt(0).toUpperCase() + opts.output.substr(1) + (b2d ? "2D" : "");
+    const renderers: Record<
+        string,
+        ((s: TSettings, d: TDigit, h: string, cb?: TBarcodeCallback) => TBarcodeResult) | undefined
+    > = {
+        digitToSvg: (s, d, h, cb) => impl.digitToSvg(s, d as string, h, cb),
+        digitToSvg2D: (s, d, h, cb) => impl.digitToSvg2D(s, d as TMatrix, h, cb),
+    };
+    const renderer = renderers[fname];
+    if (typeof renderer === "function") {
+        return renderer(opts, digit, hri, callback);
     }
-};
+    return undefined;
+}
+
+namespace barcode {
+    export type BarcodeType = TBarcodeType;
+    export type BarcodeInput = TBarcodeInput;
+    export type BarcodeSettings = TBarcodeSettings;
+    export type CrcMode = TCrcMode;
+    export type CrcSettings = TCrcSettings;
+    export type CrcOption = TCrcOption;
+    export type BarcodeCallback = TBarcodeCallback;
+    export type BarcodeResult = TBarcodeResult;
+}
+
+export = barcode;
