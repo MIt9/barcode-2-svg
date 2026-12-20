@@ -47,20 +47,22 @@ CommonJS works too:
 const barcode = require("barcode-2-svg");
 ```
 
-Both entry points are declared in the package `exports` map: `import` resolves to a native ESM entry (`esm/index.mjs`), `require` resolves to the compiled CommonJS build (`dist/index.js`), and `types` resolves to the bundled declarations. Types were verified with both classic `node` and `NodeNext` module resolution.
+Both entry points are declared in the package `exports` map: `import` resolves to a native ESM entry (`esm/index.mjs`), `require` resolves to the compiled CommonJS build (`dist/index.js`), and `types` resolves to the bundled declarations. Types are covered by compile-time tests under both classic `node` and `NodeNext` resolution (`typetest/`). In TypeScript, `import barcode from` needs `esModuleInterop`; otherwise use `import barcode = require("barcode-2-svg")`.
+
+The ESM entry wraps the CommonJS build, so browser usage requires a bundler (webpack/Vite) — the `browser` field maps `fs` to `false`, and file output is Node-only anyway.
 
 ## API
 
 ```ts
-barcode(
-  datas: string | BarcodeInput,
-  type: BarcodeType,
-  settings?: BarcodeSettings,
-  callback?: (written: boolean) => void
-): string | boolean | undefined
+// with toFile: true
+barcode(datas, type, settings & { toFile: true }, callback?): undefined
+// otherwise
+barcode(datas, type, settings?, callback?): string | false
 ```
 
-Returns an SVG string on success, `false` for an invalid code, and `undefined` when an unknown output renderer is requested. With `toFile: true` the SVG is written to `<path>.<output>` and the optional callback receives the write result.
+Returns an SVG string on success, `false` for an invalid code or payload, and `undefined` for an unknown output renderer or when `toFile: true`. With `toFile` the SVG is written to `<path>.<output>` and the optional callback receives `true`/`false` based on the write result.
+
+HRI text and attribute values are XML-escaped; invalid colors fall back to defaults. Invalid codes never produce broken SVG.
 
 All types are exported through the default import, e.g.:
 
@@ -115,7 +117,7 @@ npm test        # build, then run the Node test suite
 
 `src/index.ts` is the single source of truth; `dist/` is generated and ignored by git.
 
-`test/fixtures/golden.json` holds 276 SHA-256 hashes of SVG output captured from the pre-rewrite v0.4.1 implementation. `test/parity.test.cjs` asserts byte-for-byte parity with those hashes, so any accidental output change fails the test. If a behavior change is intentional, regenerate the fixture deliberately:
+`test/fixtures/golden.json` holds 376 SHA-256 hashes covering every symbology across multiple codes, settings and CRC modes. `test/parity.test.cjs` asserts byte-for-byte parity with that v1.0.0 baseline, so any accidental output change fails the test. Intentional fixes vs 0.4.1 are listed in [CHANGELOG.md](CHANGELOG.md). To regenerate the fixture:
 
 ```bash
 node scripts/generate-golden.cjs <path/to/reference/index.js>
@@ -123,4 +125,4 @@ node scripts/generate-golden.cjs <path/to/reference/index.js>
 
 ## License
 
-[MIT](LICENSE). Includes the dual CeCILL V2 / GPL license of the original BCCL 2.0 code.
+Dual licensed under **CECILL-2.0 OR GPL-2.0-or-later** ([LICENSE](LICENSE)), reflecting the dual license of the derived BCCL 2.0 code. See [CHANGELOG.md](CHANGELOG.md) for the change from MIT in 1.0.0.

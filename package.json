@@ -14,17 +14,28 @@
     "./package.json": "./package.json"
   },
   "sideEffects": false,
+  "browser": {
+    "fs": false
+  },
+  "engines": {
+    "node": ">=18"
+  },
   "files": [
     "dist",
     "esm",
     "src",
     "README.md",
-    "LICENSE"
+    "CHANGELOG.md",
+    "LICENSE",
+    "LICENSE-GPL",
+    "LICENSE-CECILL"
   ],
   "scripts": {
     "build": "tsc",
+    "prepare": "tsc",
     "prepublishOnly": "npm run build",
-    "test": "npm run build && node --test"
+    "test": "npm run build && node --test && npm run test:types",
+    "test:types": "tsc -p typetest/tsconfig.json && tsc -p typetest/tsconfig.nodenext.json"
   },
   "repository": {
     "type": "git",
@@ -44,7 +55,7 @@
     "datamatrix"
   ],
   "author": "D.Bilukha <siniidrozd@gmail.com> (http://fozzy.ua/)",
-  "license": "MIT",
+  "license": "(CECILL-2.0 OR GPL-2.0-or-later)",
   "bugs": {
     "url": "https://github.com/MIt9/barcode-2-svg/issues"
   },

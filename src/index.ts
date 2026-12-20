@@ -66,8 +66,6 @@ interface TBarcodeSettings {
     color?: string;
     fontSize?: number;
     output?: string;
-    posX?: number;
-    posY?: number;
 }
 
 /** Settings after defaults have been applied. */
@@ -75,11 +73,48 @@ type TSettings = Required<TBarcodeSettings>;
 
 type TBarcodeCallback = (written: boolean) => void;
 
-type TBarcodeResult = string | boolean | undefined;
+type TBarcodeResult = string | false | undefined;
 
-type TMatrix = (string | number)[][];
+type TMatrix = number[][];
 
-type TDigit = string | TMatrix;
+type TDigit = { kind: "1d"; bits: string } | { kind: "2d"; matrix: TMatrix };
+
+/** Escapes text and attribute values before they are placed into SVG markup. */
+function escapeXml(value: string): string {
+    return value
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&apos;");
+}
+
+/** Keeps a CSS color from breaking out of an XML attribute. */
+function safeColor(value: string, fallback: string): string {
+    return /^(#[0-9a-fA-F]{3,8}|[a-zA-Z]+|rgba?\([0-9.,\s%\/]+\)|hsla?\([0-9.,\s%\/]+\))$/.test(value) ? value : fallback;
+}
+
+/** Coerces settings coming from untyped JavaScript calls into finite numbers. */
+function safeNumber(value: unknown, fallback: number): number {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : fallback;
+}
+
+/** Copies settings without mutating the caller's object; nullish values use defaults. */
+function resolveSettings(settings: TBarcodeSettings | undefined): TSettings {
+    const result: TSettings = { ...impl.settings };
+    if (!settings) return result;
+    const source = settings as Record<string, unknown>;
+    for (const key of Object.keys(source)) {
+        // Only known settings are copied; unknown keys and __proto__ are ignored.
+        if (!Object.prototype.hasOwnProperty.call(impl.settings, key)) continue;
+        const value = source[key];
+        if (value !== null && value !== undefined) {
+            (result as unknown as Record<string, unknown>)[key] = value;
+        }
+    }
+    return result;
+}
 
 /* -------------------------------------------------------------------------- */
 
@@ -97,9 +132,7 @@ const impl = {
         bgColor: "transparent",
         color: "#000000",
         fontSize: 12,
-        output: "svg",
-        posX: 0,
-        posY: 0
+        output: "svg"
     },
     intval: function (val: unknown): number {
         if (typeof val === "string") {
@@ -111,6 +144,7 @@ const impl = {
     i25: { // std25 int25
         encoding: ["NNWWN", "WNNNW", "NWNNW", "WWNNN", "NNWNW", "WNWNN", "NWWNN", "NNNWW", "WNNWN", "NWNWN"],
         compute: function (code: string, crc: TCrcOption | undefined, type: "std25" | "int25"): string {
+            if (!/^\d+$/.test(code)) return "";
             if (!crc) {
                 if (code.length % 2 != 0) code = '0' + code;
             } else {
@@ -263,7 +297,7 @@ const impl = {
             if (code.length < 12) {
                 code = '0' + code;
             }
-            return impl.ean.compute(code, 'ean13').substr(1);
+            return impl.ean.compute(code, 'ean13').slice(1);
         }
     },
     msi: {
@@ -319,7 +353,7 @@ const impl = {
             let result = "";
             let i: number;
 
-            code = this.compute(code, false);
+            code = this.compute(code, crc);
 
             // start
             result = "110";
@@ -921,9 +955,13 @@ const impl = {
             return datamatrixTemp;
         },
         getDigit: function (text: string, rectangular: boolean): TMatrix {
+            for (let i = 0; i < text.length; i++) {
+                if (text.charCodeAt(i) > 255) return [];
+            }
             const dataCodeWords = this.encodeDataCodeWordsASCII(text); // Code the text in the ASCII mode
             const dataCWCount = dataCodeWords.length;
             const index = this.selectIndex(dataCWCount, rectangular); // Select the index for the data tables
+            if (index < 0) return [];
             const totalDataCWCount = this.dataCWCount[index]; // Number of data CW
             const solomonCWCount = this.solomonCWCount[index]; // Number of Reed Solomon CW
             const totalCWCount = totalDataCWCount + solomonCWCount; // Number of CW
@@ -978,68 +1016,11 @@ const impl = {
             return datamatrix;
         }
     },
-    // little endian convertor
-    lec: {
-        // convert an int
-        cInt: function (value: number, byteCount: number): string {
-            let le = '';
-            for (let i = 0; i < byteCount; i++) {
-                le += String.fromCharCode(value & 0xFF);
-                value = value >> 8;
-            }
-            return le;
-        },
-        // return a byte string from rgb values
-        cRgb: function (r: number, g: number, b: number): string {
-            return String.fromCharCode(b) + String.fromCharCode(g) + String.fromCharCode(r);
-        },
-        // return a byte string from a hex string color
-        cHexColor: function (hex: string): string {
-            let v = parseInt('0x' + hex.substr(1));
-            const b = v & 0xFF;
-            v = v >> 8;
-            const g = v & 0xFF;
-            const r = v >> 8;
-            return (this.cRgb(r, g, b));
-        }
-    },
-    hexToRGB: function (hex: string): { r: number; g: number; b: number } {
-        let v = parseInt('0x' + hex.substr(1));
-        const b = v & 0xFF;
-        v = v >> 8;
-        const g = v & 0xFF;
-        const r = v >> 8;
-        return ({r: r, g: g, b: b});
-    },
-    // test if a string is a hexa string color (like #FF0000)
-    isHexColor: function (value: string): RegExpMatchArray | null {
-        const r = new RegExp("#[0-91-F]", "gi");
-        return value.match(r);
-    },
-    // encode data in base64
-    base64Encode: function (value: string): string {
-        let r = "", c1: number, c2: number, c3: number, b1: number, b2: number, b3: number, b4: number;
-        const k = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=";
-        let i = 0;
-        while (i < value.length) {
-            c1 = value.charCodeAt(i++);
-            c2 = value.charCodeAt(i++);
-            c3 = value.charCodeAt(i++);
-            b1 = c1 >> 2;
-            b2 = ((c1 & 3) << 4) | (c2 >> 4);
-            b3 = ((c2 & 15) << 2) | (c3 >> 6);
-            b4 = c3 & 63;
-            if (isNaN(c2)) b3 = b4 = 64;
-            else if (isNaN(c3)) b4 = 64;
-            r += k.charAt(b1) + k.charAt(b2) + k.charAt(b3) + k.charAt(b4);
-        }
-        return r;
-    },
     // convert a bit string to an array of array of bit char
     bitStringTo2DArray: function (digit: string): TMatrix {
         const d: TMatrix = [];
         d[0] = [];
-        for (let i = 0; i < digit.length; i++) d[0][i] = digit.charAt(i);
+        for (let i = 0; i < digit.length; i++) d[0][i] = Number(digit.charAt(i));
         return (d);
     },
 
@@ -1048,7 +1029,7 @@ const impl = {
         const lines = digit.length;
         const columns = digit[0].length;
 
-        const width = settings.width;
+        const width = safeNumber(settings.width, 100);
         const mw = width/columns;
         const mh = mhi;
         let height = mh * lines;
@@ -1059,33 +1040,35 @@ const impl = {
         }
         let svg ='<svg xmlns="http://www.w3.org/2000/svg" version="1.1" width="' + width +'px" height="' + height +'px" viewBox="0 0 ' + width + ' ' + height + '" >';
 
-        if(settings.bgColor !== 'transparent'){
+        const bgColor = safeColor(String(settings.bgColor), "transparent");
+        const color = safeColor(String(settings.color), "#000000");
+        if(bgColor !== 'transparent'){
             // background
-            svg += '<rect width="' + width + '" height="' + height + '" x="0" y="0" fill="' + settings.bgColor + '" />';
+            svg += '<rect width="' + width + '" height="' + height + '" x="0" y="0" fill="' + bgColor + '" />';
         }
 
-        let bar1 = '<rect width="&W" height="' + mh + '" x="&X" y="&Y" fill="' + settings.color + '" />';
-        if(settings.color === "#000000"){
+        let bar1 = '<rect width="&W" height="' + mh + '" x="&X" y="&Y" fill="' + color + '" />';
+        if(color === "#000000"){
             bar1 = '<rect width="&W" height="' + mh + '" x="&X" y="&Y"/>';
         }
-        let len: number, current: string | number;
+        let len: number, current: number;
         for (let y = 0; y < lines; y++) {
             len = 0;
             current = digit[y][0];
             for (let x = 0; x < columns; x++) {
-                if (current == digit[y][x]) {
+                if (current === digit[y][x]) {
                     len++;
                 } else {
-                    if (current == '1') {
+                    if (current === 1) {
                         svg += bar1.replace("&W", (len * mw).toFixed(1))
                             .replace("&X", ((x - len) * mw).toFixed(1))
-                            .replace("&Y", String(y * mh));
+                            .replace("&Y", (y * mh).toFixed(1));
                     }
                     current = digit[y][x];
                     len = 1;
                 }
             }
-            if ((len > 0) && (current == '1')) {
+            if ((len > 0) && (current === 1)) {
                 svg += bar1.replace("&W", (len * mw).toFixed(1))
                     .replace("&X", ((columns - len) * mw).toFixed(1))
                     .replace("&Y", (y * mh).toFixed(1));
@@ -1094,7 +1077,7 @@ const impl = {
 
         if (settings.showHRI) {
             svg += '<g transform="translate(' + Math.floor(width / 2) + ' 0)">';
-            svg += '<text y="' + (height - Math.floor(fontSize / 2)) + '" text-anchor="middle" style="font-family: Arial; font-size: ' + fontSize + 'px;" fill="' + settings.color + '">' + hri + '</text>';
+            svg += '<text y="' + (height - Math.floor(fontSize / 2)) + '" text-anchor="middle" style="font-family: Arial; font-size: ' + fontSize + 'px;" fill="' + color + '">' + escapeXml(String(hri)) + '</text>';
             svg += '</g>';
         }
         svg += '</svg>';
@@ -1117,24 +1100,19 @@ const impl = {
         return this.digitToSvgRenderer(settings, digit, hri, callback, s, s);
     },
     write: function (settings: TSettings, data: string, type: string, callback?: TBarcodeCallback): void {
+        let fs: typeof import("fs");
         try {
-            const fs: typeof import("fs") = require("fs");
-            fs.writeFile(settings.path + "." + type, data, null, function (err: NodeJS.ErrnoException | null) {
-                let result = true;
-                if (err) {
-                    console.log(err);
-                    result = false;
-                    return result;
-                }
-                console.log('===svg barcode file create==');
-                if (typeof callback === 'function') {
-                    callback(result);
-                }else{
-                    return true;
-                }
+            fs = require("fs");
+        } catch {
+            callback?.(false);
+            return;
+        }
+        try {
+            fs.writeFile(settings.path + "." + type, data, (err: NodeJS.ErrnoException | null) => {
+                callback?.(!err);
             });
-        } catch (err: unknown) {
-            console.error(err);
+        } catch {
+            callback?.(false);
         }
     }
 
@@ -1143,10 +1121,34 @@ const impl = {
 function barcode(
     datas: string | TBarcodeInput,
     type: TBarcodeType,
+    settings: TBarcodeSettings & { toFile: true },
+    callback?: TBarcodeCallback
+): undefined;
+function barcode(
+    datas: string | TBarcodeInput,
+    type: TBarcodeType,
+    settings?: TBarcodeSettings & { toFile?: false },
+    callback?: TBarcodeCallback
+): string | false;
+function barcode(
+    datas: string | TBarcodeInput,
+    type: TBarcodeType,
+    settings?: TBarcodeSettings,
+    callback?: TBarcodeCallback
+): string | false | undefined;
+function barcode(
+    datas: string | TBarcodeInput,
+    type: TBarcodeType,
     settings?: TBarcodeSettings,
     callback?: TBarcodeCallback
 ): TBarcodeResult {
-    let digit: TDigit = "";
+    const writesFile = settings != null && Boolean(settings.toFile);
+    const abort = (): TBarcodeResult => {
+        if (writesFile) callback?.(false);
+        return writesFile ? undefined : false;
+    };
+
+    let digit: TDigit = { kind: "1d", bits: "" };
     let hri = "";
     let code = "";
     let crc: TCrcOption = true;
@@ -1160,78 +1162,78 @@ function barcode(
         crc = typeof datas.crc !== "undefined" ? datas.crc : true;
         rect = typeof datas.rect !== "undefined" ? datas.rect : false;
     }
-    if (code === "") return false;
+    if (code === "") return abort();
 
-    if (typeof settings === "undefined") settings = {};
-    const raw = settings as Record<string, unknown>;
-    const defaults: Record<string, unknown> = { ...impl.settings };
-    for (const name in defaults) {
-        if (raw[name] == null) raw[name] = defaults[name];
-    }
-    const opts = raw as TSettings;
+    const opts = resolveSettings(settings);
 
     switch (type) {
         case "std25":
         case "int25":
-            digit = impl.i25.getDigit(code, crc, type);
+            digit = { kind: "1d", bits: impl.i25.getDigit(code, crc, type) };
             hri = impl.i25.compute(code, crc, type);
             break;
         case "ean8":
         case "ean13":
-            digit = impl.ean.getDigit(code, type);
+            digit = { kind: "1d", bits: impl.ean.getDigit(code, type) };
             hri = impl.ean.compute(code, type);
             break;
         case "upc":
-            digit = impl.upc.getDigit(code);
+            digit = { kind: "1d", bits: impl.upc.getDigit(code) };
             hri = impl.upc.compute(code);
             break;
         case "code11":
-            digit = impl.code11.getDigit(code);
+            digit = { kind: "1d", bits: impl.code11.getDigit(code) };
             hri = code;
             break;
         case "code39":
-            digit = impl.code39.getDigit(code);
+            digit = { kind: "1d", bits: impl.code39.getDigit(code) };
             hri = code;
             break;
         case "code93":
-            digit = impl.code93.getDigit(code, crc);
+            digit = { kind: "1d", bits: impl.code93.getDigit(code, crc) };
             hri = code;
             break;
         case "code128":
-            digit = impl.code128.getDigit(code);
+            digit = { kind: "1d", bits: impl.code128.getDigit(code) };
             hri = code;
             break;
         case "codabar":
-            digit = impl.codabar.getDigit(code);
+            digit = { kind: "1d", bits: impl.codabar.getDigit(code) };
             hri = code;
             break;
         case "msi":
-            digit = impl.msi.getDigit(code, crc);
+            digit = { kind: "1d", bits: impl.msi.getDigit(code, crc) };
             hri = impl.msi.compute(code, crc);
             break;
         case "datamatrix":
-            digit = impl.datamatrix.getDigit(code, rect);
+            digit = { kind: "2d", matrix: impl.datamatrix.getDigit(code, rect) };
             hri = code;
             b2d = true;
             break;
     }
-    if (digit.length === 0) return false;
+
+    const bits = digit.kind === "1d" ? digit.bits : null;
+    const empty = digit.kind === "1d" ? digit.bits.length === 0 : digit.matrix.length === 0;
+    if (empty) return abort();
 
     // Quiet Zone
-    if (!b2d && opts.addQuietZone) digit = "0000000000" + (digit as string) + "0000000000";
+    if (bits !== null && opts.addQuietZone) {
+        digit = { kind: "1d", bits: "0000000000" + bits + "0000000000" };
+    }
 
-    const fname = "digitTo" + opts.output.charAt(0).toUpperCase() + opts.output.substr(1) + (b2d ? "2D" : "");
+    const fname = "digitTo" + String(opts.output).charAt(0).toUpperCase() + String(opts.output).slice(1) + (b2d ? "2D" : "");
     const renderers: Record<
         string,
         ((s: TSettings, d: TDigit, h: string, cb?: TBarcodeCallback) => TBarcodeResult) | undefined
     > = {
-        digitToSvg: (s, d, h, cb) => impl.digitToSvg(s, d as string, h, cb),
-        digitToSvg2D: (s, d, h, cb) => impl.digitToSvg2D(s, d as TMatrix, h, cb),
+        digitToSvg: (s, d, h, cb) => d.kind === "1d" ? impl.digitToSvg(s, d.bits, h, cb) : undefined,
+        digitToSvg2D: (s, d, h, cb) => d.kind === "2d" ? impl.digitToSvg2D(s, d.matrix, h, cb) : undefined,
     };
     const renderer = renderers[fname];
     if (typeof renderer === "function") {
         return renderer(opts, digit, hri, callback);
     }
+    if (writesFile) return abort();
     return undefined;
 }
 

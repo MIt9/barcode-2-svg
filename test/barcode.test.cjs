@@ -43,6 +43,34 @@ test('human readable interpretation is rendered on request', () => {
   assert.match(svg, /<text[^>]*>HELLO<\/text>/);
 });
 
+test('HRI and attributes are XML-escaped', () => {
+  const svg = barcode('<img src=x onerror=alert(1)>', 'code128', { showHRI: true });
+  assert.doesNotMatch(svg, /<img/);
+  assert.match(svg, /&lt;img src=x onerror=alert\(1\)&gt;/);
+
+  const colored = barcode('HELLO', 'code39', { color: '" onload="alert(1)' });
+  assert.doesNotMatch(colored, /onload/);
+  assert.doesNotMatch(colored, /fill="/);
+});
+
+test('invalid symbology payloads return false instead of throwing', () => {
+  assert.equal(barcode('abc!@#', 'std25'), false);
+  assert.equal(barcode('abc!@#', 'int25'), false);
+  assert.equal(barcode('x'.repeat(5000), 'datamatrix'), false);
+  assert.equal(barcode('Привіт', 'datamatrix'), false);
+  assert.match(barcode('café', 'datamatrix'), /^<svg /);
+});
+
+test('settings are not mutated and nullish values fall back to defaults', () => {
+  const settings = {};
+  barcode('HELLO', 'code39', settings);
+  assert.deepEqual(settings, {});
+
+  const withNull = barcode('HELLO', 'code39', { color: null, width: null });
+  assert.equal(typeof withNull, 'string');
+  assert.match(withNull, /width="100px"/);
+});
+
 test('quiet zone and background color are applied', () => {
   const plain = barcode('HELLO', 'code39', {});
   const quiet = barcode('HELLO', 'code39', { addQuietZone: true, bgColor: '#ffffff' });
@@ -76,11 +104,40 @@ test('unknown renderer name returns undefined', () => {
 
 test('writes an SVG file and reports success through the callback', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'barcode-2-svg-'));
-  const target = path.join(dir, 'code39');
-  const written = await new Promise((resolve) => {
-    barcode('HELLO', 'code39', { toFile: true, path: target }, resolve);
+  try {
+    const target = path.join(dir, 'code39');
+    const written = await new Promise((resolve) => {
+      barcode('HELLO', 'code39', { toFile: true, path: target }, resolve);
+    });
+    assert.equal(written, true);
+    assert.match(fs.readFileSync(`${target}.svg`, 'utf8'), /^<svg/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('toFile early exits report failure through the callback', async () => {
+  const empty = await new Promise((resolve) => {
+    const result = barcode('', 'code39', { toFile: true, path: './unused' }, resolve);
+    assert.equal(result, undefined);
   });
-  assert.equal(written, true);
-  assert.match(fs.readFileSync(`${target}.svg`, 'utf8'), /^<svg/);
-  fs.rmSync(dir, { recursive: true, force: true });
+  assert.equal(empty, false);
+
+  const unknown = await new Promise((resolve) => {
+    const result = barcode('HELLO', 'code39', { toFile: true, path: './unused', output: 'png' }, resolve);
+    assert.equal(result, undefined);
+  });
+  assert.equal(unknown, false);
+});
+
+test('reports file write failures through the callback', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'barcode-2-svg-'));
+  try {
+    const written = await new Promise((resolve) => {
+      barcode('HELLO', 'code39', { toFile: true, path: path.join(dir, 'missing', 'code39') }, resolve);
+    });
+    assert.equal(written, false);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
