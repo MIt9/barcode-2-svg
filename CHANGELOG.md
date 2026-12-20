@@ -35,6 +35,16 @@ into strict TypeScript with bundled declarations and dual ESM/CJS entry points.
 - Added a native ESM entry (`dist/index.mjs`) and a `browser` field so bundlers
   do not try to resolve `fs`.
 
+### Added
+
+- Browser builds that need no bundler: `dist/barcode.browser.mjs` (ESM, for
+  `<script type="module">`) and `dist/barcode.min.js` (classic script exposing
+  the global `barcode2svg`). The `exports` map serves the ESM build under the
+  `browser` condition; `unpkg` and `jsdelivr` point to the classic script.
+- `toFile` is a no-op in the browser: it returns `undefined` and calls the
+  callback with `false`.
+- `dist/` is now built with `tsc` plus `esbuild` (new dev dependency).
+
 ### Verification
 
 - `npm test`: 17 runtime tests, including 376 byte-for-byte golden cases and
