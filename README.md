@@ -6,6 +6,16 @@
 [![node](https://img.shields.io/node/v/barcode-2-svg.svg)](https://nodejs.org)
 [![license](https://img.shields.io/npm/l/barcode-2-svg.svg)](LICENSE)
 
+<p align="center">
+  <img src="docs/ean13.svg" alt="EAN-13 barcode" height="90">
+  &nbsp;&nbsp;
+  <img src="docs/code128.svg" alt="Code 128 barcode" height="90">
+  &nbsp;&nbsp;
+  <img src="docs/datamatrix.svg" alt="DataMatrix code" height="90">
+</p>
+
+Pure JavaScript, zero runtime dependencies, no canvas. 12 symbologies: `codabar`, `code11`, `code39`, `code93`, `code128`, `ean8`, `ean13`, `std25`, `int25`, `upc`, `msi` and `datamatrix`.
+
 Modified version of the [jQuery Barcode plugin](http://barcode-coder.com/en/barcode-jquery-plugin-201.html) by Jean-Baptiste Demonte, ported to Node and modern browsers.
 
 ## Requirements
@@ -41,15 +51,14 @@ barcode("9234567890128", "code39", {
 });
 ```
 
-CommonJS works too:
+CommonJS works too: `const barcode = require("barcode-2-svg");`
 
-```js
-const barcode = require("barcode-2-svg");
-```
+### Module formats
 
-Both entry points are declared in the package `exports` map: `import` resolves to a native ESM entry (`esm/index.mjs`), `require` resolves to the compiled CommonJS build (`dist/index.js`), and `types` resolves to the bundled declarations. Types are covered by compile-time tests under both classic `node` and `NodeNext` resolution (`typetest/`). In TypeScript, `import barcode from` needs `esModuleInterop`; otherwise use `import barcode = require("barcode-2-svg")`.
-
-The ESM entry wraps the CommonJS build, so browser usage requires a bundler (webpack/Vite) — the `browser` field maps `fs` to `false`, and file output is Node-only anyway.
+- `import` resolves to a native ESM entry (`esm/index.mjs`), `require` to the CommonJS build (`dist/index.js`), `types` to the bundled declarations.
+- In TypeScript, `import barcode from` needs `esModuleInterop`; otherwise use `import barcode = require("barcode-2-svg")`.
+- The ESM entry wraps the CommonJS build, so browsers need a bundler (webpack/Vite). The `browser` field maps `fs` to `false`; file output is Node only.
+- Types are checked at compile time under both classic `node` and `NodeNext` resolution (`typetest/`).
 
 ## API
 
@@ -64,14 +73,7 @@ Returns an SVG string on success, `false` for an invalid code or payload, and `u
 
 HRI text and attribute values are XML-escaped; invalid colors fall back to defaults. Invalid codes never produce broken SVG.
 
-All types are exported through the default import, e.g.:
-
-```ts
-import barcode from "barcode-2-svg";
-import type { BarcodeType, BarcodeSettings } from "barcode-2-svg";
-```
-
-`export =` is used under the hood, so `import barcode = require("barcode-2-svg")` also works.
+Types are exported next to the function: `import type { BarcodeType, BarcodeSettings } from "barcode-2-svg";`
 
 ### `BarcodeInput`
 
@@ -84,10 +86,6 @@ interface BarcodeInput {
 ```
 
 Passing a plain string is equivalent to `{ code: string }` with default `crc: true`.
-
-### `BarcodeType`
-
-`codabar`, `code11`, `code39`, `code93`, `code128`, `ean8`, `ean13`, `std25`, `int25`, `upc`, `msi`, `datamatrix`.
 
 ### `BarcodeSettings`
 
@@ -105,7 +103,7 @@ Passing a plain string is equivalent to `{ code: string }` with default `crc: tr
 | `bgColor` | `string` | `"transparent"` | Background color |
 | `color` | `string` | `"#000000"` | Bar color |
 | `fontSize` | `number` | `12` | HRI font size |
-| `output` | `"svg"` | `"svg"` | Renderer name (`"svg"` is currently the only one) |
+| `output` | `"svg"` | `"svg"` | Kept for 0.x compatibility. `"svg"` is the only renderer |
 
 ## Development
 
